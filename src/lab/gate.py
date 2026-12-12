@@ -7,6 +7,8 @@ Ba kết quả:
 - INCONCLUSIVE: chưa đủ bằng chứng -> KHÔNG được coi là pass.
 """
 
+from math import inf
+
 DECISIONS = ("PASS", "FAIL", "INCONCLUSIVE")
 REQUIRED_METRICS = ("n", "judge_coverage", "json_valid_rate", "score", "tool_error_rate",
                     "p95_latency_ms", "cost_per_item_usd")
@@ -59,5 +61,46 @@ def decide(baseline: dict, candidate: dict, policy: dict) -> dict:
     Lưu ý: "score_drop" so với baseline chứ không so với một ngưỡng tuyệt đối, để bắt được trường hợp
     "tụt vài điểm nhưng vẫn trên ngưỡng" (slide §3, eval gate trong thực tế).
     """
-    # TODO CP3: hoàn thành hàm này. Dùng hàm check() ở trên để tạo từng check.
-    raise NotImplementedError("TODO CP3: decide")
+    result = {"decision": "INCONCLUSIVE", "policy_version": policy["policy_version"], "checks": [], "reasons": []}
+    reasons = result["reasons"]
+    for role, metrics in (("baseline", baseline), ("candidate", candidate)):
+        for key in REQUIRED_METRICS:
+            value = metrics.get(key)
+            if value is None:
+                reasons.append(f"{role}: thiếu {key}")
+                continue
+            if type(value) not in (int, float) or not 0 <= value < inf:
+                reasons.append(f"{role}: {key} không hợp lệ")
+                continue
+            if key == "n" and (value % 1 or value < policy["min_samples"]):
+                reasons.append(f"{role}: n={value} phải nguyên và >= {policy['min_samples']}")
+            if key in ("judge_coverage", "json_valid_rate", "score", "tool_error_rate") and value > 1:
+                reasons.append(f"{role}: {key} phải nằm trong [0, 1]")
+            if key == "judge_coverage" and value < policy["min_judge_coverage"]:
+                reasons.append(f"{role}: judge_coverage={value} < {policy['min_judge_coverage']}")
+            if role == "baseline" and key in ("p95_latency_ms", "cost_per_item_usd") and value == 0:
+                reasons.append(f"baseline: {key} phải > 0 để tính tỉ lệ")
+    if reasons:
+        return result
+
+    absolute = policy["absolute"]
+    relative = policy["relative"]
+    latency_ratio = candidate["p95_latency_ms"] / baseline["p95_latency_ms"]
+    cost_ratio = candidate["cost_per_item_usd"] / baseline["cost_per_item_usd"]
+    if latency_ratio == inf or cost_ratio == inf:
+        reasons.append("Không tính được tỉ lệ latency hoặc cost hữu hạn")
+        return result
+
+    checks = [
+        check("json_valid_rate", candidate["json_valid_rate"], ">=", absolute["json_valid_rate_min"]),
+        check("tool_error_rate", candidate["tool_error_rate"], "<=", absolute["tool_error_rate_max"]),
+        check("score_drop", baseline["score"] - candidate["score"], "<=", relative["score_drop_max"]),
+        check("p95_latency_ratio", latency_ratio, "<=", relative["p95_latency_ratio_max"]),
+        check("cost_ratio", cost_ratio, "<=", relative["cost_ratio_max"]),
+    ]
+    for item in checks:
+        if not item["ok"]:
+            reasons.append(f"{item['name']}: {item['value']:.6g} không đạt {item['op']} {item['threshold']}")
+    result["decision"] = "FAIL" if reasons else "PASS"
+    result["checks"] = checks
+    return result

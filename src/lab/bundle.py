@@ -6,6 +6,7 @@ Bundle được định danh bằng content hash (digest) để rollback khôi p
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,8 +26,9 @@ def compute_digest(data: dict) -> str:
     - Đổi bất kỳ giá trị nào trong PINNED_FIELDS (ví dụ temperature 0.2 -> 0.3) phải ra digest khác.
     - Định dạng trả về: "sha256:" + 16 ký tự hex đầu tiên của SHA-256, ví dụ "sha256:3f2a9c0d11b4e7aa".
     """
-    # TODO CP2: hoàn thành hàm này (gợi ý: chuẩn hóa thành chuỗi JSON rồi băm).
-    raise NotImplementedError("TODO CP2: compute_digest")
+    pinned = {key: data[key] for key in PINNED_FIELDS if key in data}
+    canonical = json.dumps(pinned, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    return f"sha256:{_sha(canonical)[:16]}"
 
 
 @dataclass
@@ -58,11 +60,42 @@ class Bundle:
 
 def load_bundle(path) -> Bundle:
     path = Path(path)
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"{path}: YAML không hợp lệ") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: bundle phải là một mapping")
     missing = [k for k in ("model", "prompt") if k not in data]
     if missing:
         raise ValueError(f"{path}: bundle thiếu trường {missing}")
-    return Bundle(path=path, data=data, digest=compute_digest(data))
+    for key in ("model", "prompt"):
+        if not isinstance(data[key], str) or not data[key].strip():
+            raise ValueError(f"{path}: {key} phải là chuỗi không rỗng")
+    params = data.get("params", {})
+    if not isinstance(params, dict):
+        raise ValueError(f"{path}: params phải là một mapping")
+    if "temperature" in params:
+        value = params["temperature"]
+        if type(value) not in (int, float) or not 0 <= value < math.inf:
+            raise ValueError(f"{path}: temperature phải là số hữu hạn không âm")
+    if "max_tokens" in params:
+        value = params["max_tokens"]
+        if type(value) is not int or value <= 0:
+            raise ValueError(f"{path}: max_tokens phải là số nguyên dương")
+    tools = data.get("tools", [])
+    if not isinstance(tools, list):
+        raise ValueError(f"{path}: tools phải là một danh sách")
+    for tool in tools:
+        if not isinstance(tool, dict) or not isinstance(tool.get("name"), str) or not tool["name"].strip():
+            raise ValueError(f"{path}: mỗi tool phải có tên hợp lệ")
+        if not isinstance(tool.get("parameters", {}), dict):
+            raise ValueError(f"{path}: parameters của tool phải là một mapping")
+    try:
+        digest = compute_digest(data)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{path}: các trường pinned phải biểu diễn được bằng JSON") from exc
+    return Bundle(path=path, data=data, digest=digest)
 
 
 def save_bundle(data: dict, path) -> Bundle:
