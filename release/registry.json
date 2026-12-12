@@ -18,6 +18,15 @@
       "commit_message": "Bổ sung quy tắc P1–P3 và escalate trong prompt phân loại ticket.",
       "created_at": "2026-12-12T13:33:17+00:00",
       "langfuse_version": null
+    },
+    {
+      "version": 3,
+      "digest": "sha256:6456ff30ff78c70b",
+      "bundle_path": "release/bundles/v3-hotfix.yaml",
+      "model": "logix-mini",
+      "commit_message": "Đồng bộ naming camelCase theo Order API v2",
+      "created_at": "2026-12-12T13:34:37+00:00",
+      "langfuse_version": null
     }
   ],
   "labels": {
@@ -37,6 +46,20 @@
       "to": 2,
       "at": "2026-12-12T13:33:18+00:00",
       "reason": "rel-5d0fffed26: gate PASS"
+    },
+    {
+      "label": "production",
+      "from": 2,
+      "to": 3,
+      "at": "2026-12-12T13:34:59+00:00",
+      "reason": "rel-32f18f195b: emergency-promotion-v1 (INC-2601)"
+    },
+    {
+      "label": "production",
+      "from": 3,
+      "to": 2,
+      "at": "2026-12-12T13:35:00+00:00",
+      "reason": "rollback: Khôi phục lookup_order với order_id sau khi tỷ lệ lỗi tool lên 100%. (INC-2601)"
     }
   ]
 }

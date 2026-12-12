@@ -1,0 +1,3 @@
+
+GATE (gate-v1): INCONCLUSIVE
+  - candidate: n=10 phải nguyên và >= 15
